@@ -5,10 +5,12 @@ import { FixedSizeList } from '..';
 const findScrollContainer = rendered => rendered.root.children[0].children[0];
 
 describe('FixedSizeList', () => {
-  let cellRenderer, defaultProps;
+  let cellRenderer, defaultProps, onItemsRendered;
 
   beforeEach(() => {
     jest.useFakeTimers();
+
+    onItemsRendered = jest.fn();
 
     cellRenderer = jest.fn(({ key, style, ...rest }) => (
       <div key={key} style={style}>
@@ -20,42 +22,79 @@ describe('FixedSizeList', () => {
       children: cellRenderer,
       count: 100,
       height: 100,
+      onItemsRendered,
       width: 50,
     };
   });
 
   it('should render an empty list', () => {
-    expect(
-      ReactTestRenderer.create(<FixedSizeList {...defaultProps} count={0} />)
-    ).toMatchSnapshot();
+    ReactTestRenderer.create(<FixedSizeList {...defaultProps} count={0} />);
+    expect(cellRenderer.mock.calls.length).toMatchSnapshot();
+    expect(onItemsRendered.mock.calls).toMatchSnapshot();
   });
 
   it('should render a list of rows', () => {
-    expect(
-      ReactTestRenderer.create(<FixedSizeList {...defaultProps} />)
-    ).toMatchSnapshot();
+    ReactTestRenderer.create(<FixedSizeList {...defaultProps} />);
+    expect(cellRenderer.mock.calls.length).toMatchSnapshot();
+    expect(onItemsRendered.mock.calls).toMatchSnapshot();
   });
 
   it('should render a list of columns', () => {
-    expect(
-      ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} direction="horizontal" />
-      )
-    ).toMatchSnapshot();
+    ReactTestRenderer.create(
+      <FixedSizeList {...defaultProps} direction="horizontal" />
+    );
+    expect(cellRenderer.mock.calls.length).toMatchSnapshot();
+    expect(onItemsRendered.mock.calls).toMatchSnapshot();
+  });
+
+  describe('style caching', () => {
+    it('should cache styles while scrolling to avoid breaking pure sCU for items', () => {
+      const rendered = ReactTestRenderer.create(
+        <FixedSizeList {...defaultProps} />
+      );
+      // Scroll, then capture the rendered style for item 1,
+      rendered.getInstance().scrollToItem(1, 'start');
+      const cellOneA = cellRenderer.mock.calls.find(
+        ([params]) => params.index === 1
+      );
+      cellRenderer.mockClear();
+      // Scroll again, then capture the rendered style for item 1,
+      rendered.getInstance().scrollToItem(0, 'start');
+      const cellOneB = cellRenderer.mock.calls.find(
+        ([params]) => params.index === 1
+      );
+      // Both styles should be the same,
+      // Since the scroll debounce timer never cleared the style cache.
+      expect(cellOneA).toEqual(cellOneB);
+    });
+
+    it('should reset cached styles when scrolling stops', () => {
+      const rendered = ReactTestRenderer.create(
+        <FixedSizeList {...defaultProps} useIsScrolling />
+      );
+      // Scroll, then capture the rendered style for item 1,
+      // Then let the debounce timer clear the cached styles.
+      rendered.getInstance().scrollToItem(1, 'start');
+      const cellOneA = cellRenderer.mock.calls.find(
+        ([params]) => params.index === 1
+      );
+      jest.runAllTimers();
+      cellRenderer.mockClear();
+      // Scroll again, then capture the rendered style for item 1,
+      // And confirm that the style was recreated.
+      rendered.getInstance().scrollToItem(0, 'start');
+      const cellOneB = cellRenderer.mock.calls.find(
+        ([params]) => params.index === 1
+      );
+      expect(cellOneA[0].style).not.toBe(cellOneB[0].style);
+    });
   });
 
   it('changing cellSize updates the rendered items', () => {
-    const onItemsRendered = jest.fn();
     const rendered = ReactTestRenderer.create(
-      <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+      <FixedSizeList {...defaultProps} />
     );
-    rendered.update(
-      <FixedSizeList
-        {...defaultProps}
-        cellSize={50}
-        onItemsRendered={onItemsRendered}
-      />
-    );
+    rendered.update(<FixedSizeList {...defaultProps} cellSize={50} />);
     expect(onItemsRendered.mock.calls).toMatchSnapshot();
   });
 
@@ -92,18 +131,16 @@ describe('FixedSizeList', () => {
       const rendered = ReactTestRenderer.create(
         <FixedSizeList {...defaultProps} style={{ backgroundColor: 'red' }} />
       );
-      expect(rendered.toJSON().props.style).toMatchSnapshot();
+      expect(rendered.toJSON().props.style.backgroundColor).toMatchSnapshot();
     });
   });
 
   describe('overscanCount', () => {
     it('should require a minimum of 1 overscan to support tabbing', () => {
-      const onItemsRendered = jest.fn();
       ReactTestRenderer.create(
         <FixedSizeList
           {...defaultProps}
           defaultScrollOffset={50}
-          onItemsRendered={onItemsRendered}
           overscanCount={0}
         />
       );
@@ -111,12 +148,10 @@ describe('FixedSizeList', () => {
     });
 
     it('should accommodate a custom overscan', () => {
-      const onItemsRendered = jest.fn();
       ReactTestRenderer.create(
         <FixedSizeList
           {...defaultProps}
           defaultScrollOffset={50}
-          onItemsRendered={onItemsRendered}
           overscanCount={2}
         />
       );
@@ -124,12 +159,10 @@ describe('FixedSizeList', () => {
     });
 
     it('should overscan in the direction being scrolled', () => {
-      const onItemsRendered = jest.fn();
       const rendered = ReactTestRenderer.create(
         <FixedSizeList
           {...defaultProps}
           defaultScrollOffset={50}
-          onItemsRendered={onItemsRendered}
           overscanCount={2}
         />
       );
@@ -139,26 +172,15 @@ describe('FixedSizeList', () => {
     });
 
     it('should not scan past the beginning of the list', () => {
-      const onItemsRendered = jest.fn();
       ReactTestRenderer.create(
-        <FixedSizeList
-          {...defaultProps}
-          defaultScrollOffset={0}
-          onItemsRendered={onItemsRendered}
-        />
+        <FixedSizeList {...defaultProps} defaultScrollOffset={0} />
       );
       expect(onItemsRendered.mock.calls).toMatchSnapshot();
     });
 
     it('should not scan past the end of the list', () => {
-      const onItemsRendered = jest.fn();
       ReactTestRenderer.create(
-        <FixedSizeList
-          {...defaultProps}
-          count={10}
-          defaultScrollOffset={150}
-          onItemsRendered={onItemsRendered}
-        />
+        <FixedSizeList {...defaultProps} count={10} defaultScrollOffset={150} />
       );
       expect(onItemsRendered.mock.calls).toMatchSnapshot();
     });
@@ -171,13 +193,6 @@ describe('FixedSizeList', () => {
     });
 
     it('should pass an isScrolling param to children if requested', () => {
-      ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} useIsScrolling />
-      );
-      expect(cellRenderer.mock.calls[0]).toMatchSnapshot();
-    });
-
-    it('should update the isScrolling when scrolling starts and stops', () => {
       const rendered = ReactTestRenderer.create(
         <FixedSizeList {...defaultProps} useIsScrolling />
       );
@@ -189,25 +204,23 @@ describe('FixedSizeList', () => {
       jest.runAllTimers();
       expect(cellRenderer.mock.calls[0]).toMatchSnapshot();
     });
-  });
 
-  describe('scrollTo method', () => {
-    it('should scroll to the offset specified', () => {
-      const onItemsRendered = jest.fn();
+    it('should not re-render children unnecessarily if isScrolling param is not used', () => {
       const rendered = ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+        <FixedSizeList {...defaultProps} />
       );
+      cellRenderer.mockClear();
       rendered.getInstance().scrollTo(100);
-      rendered.getInstance().scrollTo(0);
-      expect(onItemsRendered.mock.calls).toMatchSnapshot();
+      expect(cellRenderer).toHaveBeenCalledTimes(8);
+      jest.runAllTimers();
+      expect(cellRenderer).toHaveBeenCalledTimes(8);
     });
   });
 
   describe('scrollToItem method', () => {
     it('should scroll to the correct item for align = "auto"', () => {
-      const onItemsRendered = jest.fn();
       const rendered = ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+        <FixedSizeList {...defaultProps} />
       );
       // Scroll down enough to show item 10 at the bottom.
       rendered.getInstance().scrollToItem(10, 'auto');
@@ -220,9 +233,8 @@ describe('FixedSizeList', () => {
     });
 
     it('should scroll to the correct item for align = "start"', () => {
-      const onItemsRendered = jest.fn();
       const rendered = ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+        <FixedSizeList {...defaultProps} />
       );
       // Scroll down enough to show item 10 at the top.
       rendered.getInstance().scrollToItem(10, 'start');
@@ -237,9 +249,8 @@ describe('FixedSizeList', () => {
     });
 
     it('should scroll to the correct item for align = "end"', () => {
-      const onItemsRendered = jest.fn();
       const rendered = ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+        <FixedSizeList {...defaultProps} />
       );
       // Scroll down enough to show item 10 at the bottom.
       rendered.getInstance().scrollToItem(10, 'end');
@@ -254,9 +265,8 @@ describe('FixedSizeList', () => {
     });
 
     it('should scroll to the correct item for align = "center"', () => {
-      const onItemsRendered = jest.fn();
       const rendered = ReactTestRenderer.create(
-        <FixedSizeList {...defaultProps} onItemsRendered={onItemsRendered} />
+        <FixedSizeList {...defaultProps} />
       );
       // Scroll down enough to show item 10 in the middle.
       rendered.getInstance().scrollToItem(10, 'center');
