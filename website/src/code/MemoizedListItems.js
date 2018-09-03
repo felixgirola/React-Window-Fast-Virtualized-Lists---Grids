@@ -44,27 +44,26 @@ class Example extends PureComponent {
   toggleItemActive = index =>
     this.setState(prevState => {
       const item = prevState.items[index];
-      return {
-        items: {
-          ...prevState.items,
-          [index]: {
-            ...item,
-            isActive: !item.isActive,
-          },
-        },
+      const items = prevState.items.concat();
+      items[index] = {
+        ...item,
+        isActive: !item.isActive,
       };
+      return {items};
     });
 
   render() {
+    const { items } = this.state;
+
     // Bundle additional data to list items using the "itemData" prop.
     // It will be accessible to item renderers as props.data.
     // Memoize this data to avoid bypassing shouldComponentUpdate().
-    const itemData = getItemData(this.state.items, this.toggleItemActive);
+    const itemData = getItemData(items, this.toggleItemActive);
 
     return (
       <List
         height={height}
-        itemCount={listData.length}
+        itemCount={items.length}
         itemData={itemData}
         itemSize={35}
         width={width}
